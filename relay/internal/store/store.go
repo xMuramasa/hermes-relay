@@ -100,7 +100,7 @@ var migrations = []string{
 		PRIMARY KEY (run_id, idx)
 	);
 	CREATE INDEX run_attachments_attachment ON run_attachments(attachment_id);`,
-	// Terminal grant (#31): off for every device until `devices terminal NAME on`.
+	// Terminal grant (#31), unused since the terminal was removed (#48); migrations are append-only, so it stays.
 	`ALTER TABLE devices ADD COLUMN terminal INTEGER NOT NULL DEFAULT 0;`,
 	// Per-session reasoning effort (#32), sent to Hermes with each run.
 	`CREATE TABLE session_efforts (
@@ -176,7 +176,6 @@ var (
 	ErrTooManyDevices = errors.New("device limit reached")
 	ErrInvalidCode    = errors.New("invalid, used or expired pairing code")
 	ErrInvalidRole    = errors.New("role must be manager or viewer")
-	ErrNotManager     = errors.New("the device is a viewer")
 )
 
 // Retention is how long events, finished runs and used codes are kept.

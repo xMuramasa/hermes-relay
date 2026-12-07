@@ -74,12 +74,9 @@ type Server struct {
 	modelCache               modelCache
 	media                    mediaCache
 
-	termSocket string // empty: /api/terminal answers not_configured
-
 	mu       sync.Mutex
 	closing  bool
 	conns    map[int64][]*wsConn   // by device id, oldest first
-	terms    map[*wsConn]bool      // open /api/terminal sockets
 	searches map[int64]*searchCall // by device id
 }
 
@@ -95,7 +92,6 @@ func New(opts Options, st *store.Store, h *hub.Hub, hc *hermes.Client, log *slog
 		pairAll: newLimiter(opts.PairPerMinuteGlobal, time.Minute),
 		prompts: newLimiter(opts.PromptsPerMinute, time.Minute),
 		conns:   map[int64][]*wsConn{},
-		terms:   map[*wsConn]bool{},
 
 		searches: map[int64]*searchCall{},
 	}, nil
@@ -122,19 +118,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/session-efforts", s.logged(s.authed(s.listSessionEfforts)))
 	mux.HandleFunc("PUT /api/sessions/{id}/continues", s.logged(s.authed(s.setContinues)))
 	mux.HandleFunc("GET /api/links", s.logged(s.authed(s.listLinks)))
-	// Cron jobs (jobs.go): every device reads, managers write.
 	manage := func(h func(http.ResponseWriter, *http.Request, store.Device)) http.HandlerFunc {
 		return s.logged(s.authed(requireRole(store.RoleManager, h)))
 	}
-	mux.HandleFunc("GET /api/jobs", s.logged(s.authed(s.listJobs)))
-	mux.HandleFunc("GET /api/jobs/{id}", s.logged(s.authed(s.getJob)))
-	mux.HandleFunc("GET /api/jobs/{id}/runs", s.logged(s.authed(s.jobRuns)))
-	mux.HandleFunc("POST /api/jobs", manage(s.createJob))
-	mux.HandleFunc("PATCH /api/jobs/{id}", manage(s.updateJob))
-	mux.HandleFunc("DELETE /api/jobs/{id}", manage(s.deleteJob))
-	mux.HandleFunc("POST /api/jobs/{id}/pause", manage(s.jobAction("pause")))
-	mux.HandleFunc("POST /api/jobs/{id}/resume", manage(s.jobAction("resume")))
-	mux.HandleFunc("POST /api/jobs/{id}/run", manage(s.jobAction("run")))
 	// GitHub (#21): reads for every device, writes for managers.
 	mux.HandleFunc("GET /api/github/board", s.logged(s.authed(s.gh(s.githubBoard))))
 	mux.HandleFunc("GET /api/github/repos", s.logged(s.authed(s.gh(s.githubRepos))))
@@ -154,14 +140,13 @@ func (s *Server) Handler() http.Handler {
 	// Images on the host named in a session's messages (media.go, #26), through the agents helper.
 	mux.HandleFunc("GET /api/sessions/{id}/media", s.logged(s.authed(s.sessionMedia)))
 	mux.HandleFunc("GET /ws", s.handleWS)
-	mux.HandleFunc("GET /api/terminal", s.handleTerminal) // terminal.go, #31
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, protocol.Errorf(protocol.CodeNotFound, "not found"), 0)
 	})
 	return mux
 }
 
-// Run does the background work (dropping revoked devices' sockets and terminals, hourly cleanup) until ctx is done.
+// Run does the background work (dropping revoked devices' sockets, hourly cleanup) until ctx is done.
 func (s *Server) Run(ctx context.Context) {
 	revoke := time.NewTicker(s.opts.RevokeCheck)
 	defer revoke.Stop()
@@ -174,7 +159,6 @@ func (s *Server) Run(ctx context.Context) {
 			return
 		case <-revoke.C:
 			s.dropRevoked(ctx)
-			s.dropTerminals(ctx)
 		case <-cleanup.C:
 			s.cleanup(ctx)
 		}
@@ -219,9 +203,6 @@ func (s *Server) CloseSockets() {
 	var all []*wsConn
 	for _, cs := range s.conns {
 		all = append(all, cs...)
-	}
-	for w := range s.terms {
-		all = append(all, w)
 	}
 	s.mu.Unlock()
 	for _, c := range all {

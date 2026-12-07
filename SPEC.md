@@ -33,8 +33,8 @@ connections and keeps Hermes' API key off the devices.
 - Approvals stay in Hermes' smart mode: only commands the AI reviewer escalates reach the phone. The modal offers
   Once / This session / Deny; Hermes' `always` choice is hidden on purpose.
 - Logs: the relay's stdout shows in Dozzle; Hermes' own logs are already there (`homelab/hermes-logs`).
-- Private repo `xMuramasa/hermes-relay` (`~/Projects/hermes-relay` on optiplex), direct
-  commits to `main`.
+- Repo `xMuramasa/hermes-relay` (`~/Projects/hermes-relay` on optiplex), public since 2026-11-26 under the MIT
+  license. Work lands on `develop` through pull requests; `main` moves only with a release.
 
 ## Flow
 
@@ -99,7 +99,7 @@ Limits:
   `modernc.org/sqlite` (pure-Go SQLite, no cgo), a QR-to-terminal package. Everything else is the standard library
   (`net/http`, `log/slog` JSON logs, `encoding/json`). Pinned in `go.mod`/`go.sum`.
 - One binary, `trismegistus-relay`, with subcommands: `serve` (default), `pair --name <device>
-  [--role manager|viewer]`, `devices list`, `devices set-role <name> <role>`, `devices terminal <name> on|off`, `devices revoke <name>`, `healthcheck` (for Docker; the image has no shell or curl).
+  [--role manager|viewer]`, `devices list`, `devices set-role <name> <role>`, `devices revoke <name>`, `healthcheck` (for Docker; the image has no shell or curl).
 - Storage: SQLite at `/data/relay.db` (named volume): devices, one-time pairing codes, the per-session event log,
   session tags, handoff links, per-session model and effort choices and image attachments (files in `/data/attachments/`).
 - Container `trismegistus-relay`: multi-stage build (`golang:1.27.3-bookworm` → `gcr.io/distroless/static-debian12:
@@ -113,8 +113,7 @@ Limits:
   Only that one variable: the rest of Hermes' `.env` never enters the container. GitHub (optional, see GitHub
   below): `GITHUB_TOKEN` (in the same `.env`, added by Martin), `GITHUB_OWNER` (`xMuramasa`), `GITHUB_PROJECT` (the
   Work board's node id, `PVT_…`). No token: the GitHub endpoints answer `not_configured`; a token without a valid
-  owner or a `PVT_` project stops `serve` at start. Terminal (optional, see Terminal below): `TERM_SOCKET`, an
-  absolute path; empty, `/api/terminal` answers `not_configured`.
+  owner or a `PVT_` project stops `serve` at start.
 
 ### Pairing and devices
 
@@ -124,20 +123,16 @@ Limits:
   old device.
 - The app scans it (the Mac app takes the pasted code) and trades the code for a device token (`trs_` + base64url of 32 random
   bytes). The relay stores only its SHA-256, plus the name, creation time and last-seen time.
-- `devices list` and `devices revoke <name>`. A revoked phone is disconnected at once and its terminals close, which
-  ends their shells (the server checks every 2 s, since the CLI runs as another process on the same database).
+- `devices list` and `devices revoke <name>`. A revoked phone is disconnected at once (the server checks every 2 s,
+  since the CLI runs as another process on the same database).
 - The token never appears in chat, logs or the repo.
 - Every device has a role: `viewer` (the default, and what devices paired before roles became) or `manager`.
   `pair --name mac --role manager` pairs a manager; `devices set-role <name> manager|viewer` changes a paired
   device's role, effective on its next request (no re-pairing, no restart); `devices list` shows it. Chat, prompts,
-  stop/steer, approvals, models, handoff links and session list/create/rename/pin/delete/tags are open to both roles. Management endpoints (cron jobs,
-  GitHub actions, stopping background agents; for the Mac app) are manager-only and answer viewers `403
+  stop/steer, approvals, models, handoff links and session list/create/rename/pin/delete/tags are open to both roles. Management endpoints (GitHub
+  actions, stopping background agents; for the Mac app) are manager-only and answer viewers `403
   {"error": {"code": "forbidden", ...}}`. Roles are REST-only: the WebSocket messages (including `ready`) and
   `protocol/schema.json` don't carry them, since the Mac app decodes `ready` strictly.
-- Every device has a terminal grant, off by default (also for devices paired before it, a new pairing and a
-  `pair --replace`). `devices terminal <name> on|off` sets it and `devices list` shows it in its `TERMINAL` column; off
-  closes that device's open terminals within 2 s. Only a manager gets the grant (`on` for a viewer is refused), and a
-  demotion to viewer drops it and closes its terminals: promoted again, the device needs `devices terminal <name> on`.
 
 ### REST (device token as Bearer)
 
@@ -215,41 +210,8 @@ Limits:
   `{"error": {code, message}}` with the WebSocket error codes, plus the REST-only `forbidden` (HTTP 403: the
   endpoint needs a `manager` device).
 
-### Cron jobs (REST)
-
-Hermes' cron jobs API (`/api/jobs`, checked 2026-11-01 in `gateway/platforms/api_server.py` and `cron/jobs.py`)
-behind the relay, for the Mac app (create, edit, pause, resume, run now, delete); the phone only views. Job ids are
-Hermes' 12 lowercase hex characters; any other `:id` is `not_found` without asking Hermes.
-
-- Every device: `GET /api/jobs` → `{"jobs": [job, ...]}` (paused jobs included: the relay asks Hermes with
-  `include_disabled=true`), `GET /api/jobs/:id` → `{"job": job}`, `GET /api/jobs/:id/runs` → `{"runs": [{"id",
-  "started_at", "title"}, ...]}`: the job's run sessions (`cron_<job id>_<YYYYMMDD_HHMMSS>`, openable like any session),
-  newest first, at most 50. Hermes' session list has no id filter, so the relay pages its 1000 most recently active
-  `source=cron` sessions; `started_at` (unix seconds) and `title` are as Hermes has them, possibly null.
-- `manager` only (`forbidden` for viewers): `POST /api/jobs` → `{"job"}`, `PATCH /api/jobs/:id` → `{"job"}`,
-  `DELETE /api/jobs/:id` → `{"ok": true}`, `POST /api/jobs/:id/pause|resume|run` → `{"job"}` (any body is ignored;
-  Hermes' one-off extra prompt for `run` is not offered).
-- Write allowlist: exactly the fields Hermes' API accepts, so it replaces the issue's longer list (#20). Create:
-  `name` (required, ≤ 200), `schedule` (required: cron expression, `every 2h`, `30m`, ISO time...), `prompt` (≤ 5000,
-  injection-scanned by Hermes), `deliver` (default `local`), `skills` (list), `repeat` (positive int; absent =
-  forever, 1 for one-shots), `paused` (bool), `paused_reason` (needs `paused`). Update: `name`, `schedule`, `prompt`,
-  `deliver`, `skills`, `skill`, `repeat` (0 = forever), `enabled`. Any other key, or a wrong type, is `bad_request`
-  before Hermes is asked; only the keys sent are forwarded. Bodies ≤ 16 KiB.
-- Read-only (shown as Hermes has them, never written from the app): `model`, `provider`, `enabled_toolsets`,
-  `script`, `workdir`, `context_from`, `failure_deliver`. So the app can't add scripts or set a working directory.
-- A job as the relay answers it, keys from `cron/jobs.py`, others (`origin`, monitor settings, delivery bookkeeping,
-  `latest_execution`) dropped: `id`, `name`, `prompt`, `schedule` (`{kind: once|interval|cron, expr?, minutes?,
-  run_at?, display}`), `schedule_display`, `deliver`, `failure_deliver` (absent when unset), `skills`, `repeat`
-  (`{times: n|null, completed}`), `enabled`, `state` (`scheduled`, `paused`, `completed`, `error`), `paused_at`,
-  `paused_reason`, `model`, `provider`, `enabled_toolsets`, `script`, `workdir`, `context_from`, `created_at`,
-  `next_run_at`, `last_run_at`, `last_status`, `last_error` (times are ISO 8601 strings or null).
-- Errors: Hermes' 400 → `bad_request` with Hermes' message (e.g. "Name must be ≤ 200 characters", "No valid fields
-  to update", the prompt scanner's refusal); Hermes' 500 with a message (an update with a bad schedule, running a
-  finished job) → `hermes_error` with that message; 404 → `not_found`; 501 (Hermes without cron) →
-  `hermes_unavailable`; 424 → `hermes_error` "the job was saved but its schedule was not registered: ..." (reload the
-  list); unreachable → `hermes_unavailable`.
-- Logs: each write logs `job <create|update|delete|pause|resume|run>` with the job id, device and outcome (`ok` or
-  the error code); never prompts, names or Hermes' messages.
+Cron jobs (`/api/jobs`) and the terminal (`/api/terminal`, the `trismegistus-term` helper, the per-device grant):
+removed 2026-12-06, moved to Hermes Desktop (xMuramasa/hermetica#2; #48). Both paths answer 404 like any unknown route.
 
 ### GitHub (REST, for the Mac app; added 2026-11-01)
 
@@ -302,11 +264,16 @@ helper does the work and the relay passes its JSON on.
   a JSON list of its **running** background processes (`session_id` `proc_…`, `command`, `pid`, `host_start_time`
   (`/proc/<pid>/stat` field 22, against pid reuse), `systemd_unit` (a user scope holding the process tree), `cwd`,
   `started_at`, `parent_session_id`, …; numbers may be JSON numbers or strings). Claude Code delegate runs are the
-  entries whose command is `bash <runs dir>/<name>-launch.sh` (`-runs`, comma-separated, default `~/.local/state/hermes-runs,~/.hermes/cache/scratch/tmac/wt`);
+  entries whose command is `bash <runs dir>/<name>-launch.sh` (`-runs`, comma-separated, default
+  `~/.local/state/hermes-runs,~/.local/state/caduceus/runs,~/.hermes/cache/scratch/tmac/wt`);
   next to the script are `<name>.stream.jsonl` (Claude Code `stream-json`) and `<name>-progress.md`. Finished runs
   leave the process list but their files stay: those written in the last 7 days are listed as finished. Runs started
-  by `dispatch` (a transient `dispatch-<name>.service` user unit, not in the process list) add `<name>.run.json`; it
-  gives the agent `repo`, `issue`, `issue_title` and `model`, and the run is alive while its unit is active.
+  by hermes-dispatch or Caduceus (a transient `dispatch-<name>.service` or `caduceus-<name>.service` user unit, not in
+  the process list) add `<name>.run.json`; it gives the agent `repo`, `issue`, `issue_title` and `model`, and the run
+  is alive while the unit it names is active, when that unit is exactly `dispatch-<name>.service` or
+  `caduceus-<name>.service` (the only unit a stop may target). The two engines share run names: a name in several
+  runs folders is listed once, all its files read from the folder whose run.json has the later `started_at` (without
+  one in either, the folder whose run files were written last).
 - Not covered: **Hermes subagents** (`delegate_task`) live only inside the gateway process
   (`tools/delegate_tool_registry.py`) and its API server has no endpoint for them, so they can't be listed without
   changing Hermes. Other background processes have **no transcript**: Hermes keeps their output in its own memory
@@ -381,38 +348,6 @@ trailing `*` is a prefix; a quoted phrase as one) must occur in it; `AND`, `OR` 
   type). Errors: helper not set up (`AGENTS_SOCKET`) or not reachable 503 `hermes_unavailable` "search needs the
   agents helper"; helper refusal 400 `bad_request`; anything else (script failure, timeout, a bad answer) 502
   `hermes_error` with the helper's reason. The relay never logs the query.
-
-### Terminal (WebSocket, for the Mac app; added 2026-11-04)
-
-The Mac app's terminal drawer is a shell on optiplex as `muramasa`, streamed over the relay; the app keeps its sandbox.
-The relay's container can't start host processes, so the host helper `trismegistus-term` (`term/`, a user unit) owns the
-shells: one connection on its Unix socket is one shell. The socket is `~/.local/state/trismegistus-term/term.sock`,
-directory 0750 and socket 0660 (the container joins gid 1000 with `group_add`); those modes are the security boundary.
-The helper's stream, limits and environment are in `term/README.md`. It holds at most 4 shells, and a closed connection
-ends its shell: SIGHUP to the shell's session, SIGKILL to what is left after 5 s. A process that starts its own session
-(tmux, a daemon) outlives that; stopping the unit ends those too.
-
-`GET /api/terminal` (schema: `protocol/terminal.schema.json`):
-
-1. Within 5 s of connecting the app sends `auth {token}`, as on `/ws`, then `open {cols, rows}` (each 1-1000) within
-   another 5 s.
-2. The relay answers `opened {host, shell}`, or `error {code, message}` and closes (1008). Codes: `unauthorized`,
-   `forbidden` (a viewer, or a device without the grant; the message names `devices terminal NAME on`), `not_configured`
-   (no `TERM_SOCKET`), `unavailable` (the helper isn't running or couldn't start a shell), `busy` (4 shells are open) and
-   `bad_request` (not a valid `open`).
-3. After that, binary frames carry PTY bytes both ways. Text frames carry app → relay `resize {cols, rows}` and relay →
-   app `exit {status}` (128 + the signal for a killed shell), after which the socket closes (1000). A bad `resize` gets
-   `error bad_request` and the terminal stays open.
-
-- Only managers holding the grant are allowed. The check runs when the terminal opens and again every 2 s while it is
-  open, so `devices terminal NAME off`, `devices revoke NAME` and `devices set-role NAME viewer` close it (1008), which
-  ends the shell.
-- Frames are at most 32 KiB; a bigger one closes the socket (1009). Nothing is queued in either direction: a slow app
-  slows the shell, and a shell that stops reading stops the app's socket. The relay pings as on `/ws`, and two missed
-  pongs close the terminal. That also means input stalled for about 50 s on a program that isn't reading drops the
-  terminal, since the pongs wait behind it.
-- `/ws`'s limit of 3 sockets per device doesn't count terminals. A relay restart closes them (1001) and their shells end.
-- Each open and close is logged with the device, duration and exit status, never the content.
 
 ### WebSocket `/ws`
 
@@ -521,9 +456,6 @@ Messages are JSON objects with a `type` field, defined in `protocol/schema.json`
 - LAN and tailnet only (no public DNS), TLS from Caddy.
 - A paired, unlocked phone can approve commands that run on optiplex. No fingerprint check for now (one user); the
   approval prompt is the only gate. A biometric check can be added later.
-- A device with the terminal grant has a shell on optiplex as Martin. The grant is per device and off by default;
-  `devices terminal NAME off`, `devices revoke NAME` or a demotion to viewer ends that device's shells within 2 s;
-  `systemctl --user stop trismegistus-term` ends all of them.
 - Push notifications to Android devices (#28, through the homelab's ntfy, no Firebase) carry no content: one word,
   `approval` or `run`; the app fetches the details over its own socket.
 
@@ -547,7 +479,8 @@ Each phase is done when its tests pass, it's committed and pushed, and (from pha
 
 Phases 2 and 3 were the Expo app: 2a was built (5e2d2c8) and never checked on the phone, 2b and 3 never started. On
 2026-11-02 they were superseded by the native Android app, which gets its own phases in its repo. Since then the
-relay has gained the cron, news, model and conversation-management endpoints from phase 4 for the Mac app.
+relay has gained the news, model and conversation-management endpoints from phase 4 for the Mac app (cron came and
+went: removed 2026-12-06, see above).
 
 ## Answered (2026-10-23)
 

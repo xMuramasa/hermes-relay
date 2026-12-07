@@ -1,5 +1,5 @@
 # Build context: relay/  (docker build -t trismegistus-relay relay)
-FROM golang:1.27.3-bookworm AS build
+FROM golang:1.27.4-bookworm AS build
 WORKDIR /src
 ENV CGO_ENABLED=0 GOFLAGS=-mod=readonly
 COPY go.mod go.sum ./

@@ -876,6 +876,22 @@ func TestRESTAllowlist(t *testing.T) {
 	}
 }
 
+// The terminal and cron jobs moved to Hermes Desktop (#48): their routes are unknown ones, even for a manager.
+func TestRemovedRoutes(t *testing.T) {
+	fake := newFake(t, "plain")
+	r := newRelay(t, fake)
+	token := r.pairAs("macbook", store.RoleManager)
+	_, _, _, _, before := fake.Snapshot()
+	for _, p := range []string{"terminal", "jobs", "jobs/0123456789ab", "jobs/0123456789ab/runs"} {
+		if status, body := r.do("GET", "/api/"+p, token, nil); status != 404 || errCode(body) != "not_found" {
+			t.Errorf("GET /api/%s: %d %s, want 404", p, status, body)
+		}
+	}
+	if _, _, _, _, after := fake.Snapshot(); len(after) != len(before) {
+		t.Fatalf("removed routes reached Hermes: %v", after[len(before):])
+	}
+}
+
 func TestRESTHermesDown(t *testing.T) {
 	fake := newFake(t, "plain")
 	r := newRelay(t, fake)
