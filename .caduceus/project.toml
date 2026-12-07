@@ -34,8 +34,9 @@ format = [
 [review]
 # -race needs cgo, which optiplex lacks: the pinned golang container, offline.
 gates = [
-  "docker run --rm --user \"$(id -u):$(id -g)\" -v \"$PWD\":/src -w /src/relay -v \"$(go env GOMODCACHE)\":/go/pkg/mod:ro -e GOPROXY=off -e GOFLAGS=-mod=readonly -e GOCACHE=/tmp/gocache -e HOME=/tmp golang:1.27.3-bookworm go test -race ./...",
-  "docker run --rm --user \"$(id -u):$(id -g)\" -v \"$PWD\":/src -w /src/agents -v \"$(go env GOMODCACHE)\":/go/pkg/mod:ro -e GOPROXY=off -e GOFLAGS=-mod=readonly -e GOCACHE=/tmp/gocache -e HOME=/tmp golang:1.27.3-bookworm go test -race ./...",
+  "docker run --rm --user \"$(id -u):$(id -g)\" -v \"$PWD\":/src -w /src/relay -v \"$(go env GOMODCACHE)\":/go/pkg/mod:ro -e GOPROXY=off -e GOFLAGS=-mod=readonly -e GOCACHE=/tmp/gocache -e HOME=/tmp golang:1.27.4-bookworm go test -race ./...",
+  "docker run --rm --user \"$(id -u):$(id -g)\" -v \"$PWD\":/src -w /src/agents -v \"$(go env GOMODCACHE)\":/go/pkg/mod:ro -e GOPROXY=off -e GOFLAGS=-mod=readonly -e GOCACHE=/tmp/gocache -e HOME=/tmp golang:1.27.4-bookworm go test -race ./...",
+  "scripts/security-check.sh",
 ]
 
 [access]

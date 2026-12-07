@@ -35,7 +35,9 @@ func TestClientIP(t *testing.T) {
 
 func TestLimiter(t *testing.T) {
 	l := newLimiter(2, 50*time.Millisecond)
-	if !l.Allow("a") || !l.Allow("a") || l.Allow("a") || !l.Allow("b") {
+	// Allow counts, so each call is its own statement: two allowed, the third refused, another key unaffected.
+	first, second, third, other := l.Allow("a"), l.Allow("a"), l.Allow("a"), l.Allow("b")
+	if !first || !second || third || !other {
 		t.Fatal("limit")
 	}
 	time.Sleep(60 * time.Millisecond)
