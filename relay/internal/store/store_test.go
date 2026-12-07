@@ -442,8 +442,8 @@ func TestMigrationToLinks(t *testing.T) {
 	}
 }
 
-// A database from before the terminal grant (version 5) keeps its devices, with the grant off.
-func TestMigrationToTerminal(t *testing.T) {
+// A database from version 5 (before the terminal grant's column, unused since #48) keeps its devices and roles.
+func TestMigrationFromVersion5(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "relay.db")
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
@@ -467,52 +467,13 @@ func TestMigrationToTerminal(t *testing.T) {
 		t.Fatalf("version %d", v)
 	}
 	list, err := s.ListDevices(ctx)
-	if err != nil || len(list) != 2 || list[0].Terminal || list[1].Terminal {
+	if err != nil || len(list) != 2 || list[0].Role != RoleManager || list[1].Role != RoleViewer {
 		t.Fatalf("devices: %+v %v", list, err)
-	}
-	allowed := func() map[int64]bool {
-		t.Helper()
-		ids, err := s.TerminalDevices(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return ids
-	}
-	if ids := allowed(); len(ids) != 0 {
-		t.Fatalf("no grant yet: %v", ids)
-	}
-	if err := s.SetDeviceTerminal(ctx, "macbook", true); err != nil {
-		t.Fatal(err)
-	}
-	if d, err := s.DeviceByTokenHash(ctx, []byte{1, 2}); err != nil || !d.Terminal {
-		t.Fatalf("%+v %v", d, err)
-	}
-	if ids := allowed(); !ids[list[0].ID] || len(ids) != 1 {
-		t.Fatalf("granted manager: %v", ids)
-	}
-	if err := s.SetDeviceTerminal(ctx, "s21", true); !errors.Is(err, ErrNotManager) {
-		t.Fatalf("a viewer can't get the grant: %v", err)
-	}
-	if err := s.SetDeviceTerminal(ctx, "s21", false); err != nil {
-		t.Fatalf("off works on a viewer: %v", err)
-	}
-	if ids := allowed(); len(ids) != 1 {
-		t.Fatalf("a viewer with the grant: %v", ids)
 	}
 	if err := s.SetDeviceRole(ctx, "macbook", RoleViewer); err != nil {
 		t.Fatal(err)
 	}
-	if ids := allowed(); len(ids) != 0 {
-		t.Fatalf("demoted: %v", ids)
-	}
-	// Promoted again, the grant doesn't come back by itself.
-	if err := s.SetDeviceRole(ctx, "macbook", RoleManager); err != nil {
-		t.Fatal(err)
-	}
-	if d, err := s.DeviceByTokenHash(ctx, []byte{1, 2}); err != nil || d.Terminal {
-		t.Fatalf("a demotion drops the grant: %+v %v", d, err)
-	}
-	if err := s.SetDeviceTerminal(ctx, "nobody", true); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("unknown device: %v", err)
+	if d, err := s.DeviceByTokenHash(ctx, []byte{1, 2}); err != nil || d.Role != RoleViewer {
+		t.Fatalf("%+v %v", d, err)
 	}
 }

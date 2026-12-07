@@ -17,7 +17,6 @@ flowchart LR
   mac["macOS app (SwiftUI)"] -- "WebSocket + REST" --> relay
   phone["Android app (Jetpack Compose)"] -- "WebSocket + REST" --> relay
   relay["hermes-relay (Go, SQLite)"] -- "HTTP + SSE" --> hermes["Hermes API server (localhost only)"]
-  relay -- "Unix socket" --> term["term helper: shells"]
   relay -- "Unix socket" --> agents["agents helper: background runs"]
 ```
 
@@ -30,12 +29,11 @@ flowchart LR
   with valid and invalid example messages. The relay and both apps test against the same examples, and each app
   carries a copy with a staleness test.
 - **Pairing and per-device access.** A QR code with a single-use code pairs a device; each device gets its own
-  token. Revoking a device, or turning off one of its grants (the terminal is off by default), closes its live
-  sockets within about 2 seconds.
+  token and a role (manager or viewer). Revoking a device closes its live sockets within about 2 seconds.
 - **Approvals from anywhere.** Commands that Hermes' reviewer escalates show up on every device as Once, This
   session or Deny.
-- **More than chat.** REST endpoints for sessions, cron jobs, GitHub issues and the project board, background agent
-  runs, message search and image attachments, plus a terminal drawer for the Mac app.
+- **More than chat.** REST endpoints for sessions, GitHub issues and the project board, background agent runs,
+  message search and image attachments. Cron jobs and the terminal moved to Hermes Desktop on 2026-12-06.
 - **Safe to run.** The API key never leaves the server; logs never hold message text, tokens, pairing codes or
   approval commands (a test fails the suite if one does); every socket has size, rate and backlog limits.
 - **Tested without a real Hermes.** `internal/fakehermes` replays recorded Hermes event streams with controllable
@@ -64,8 +62,6 @@ native app on 2026-11-02; its code is at the tag `expo-archive`. The design and 
   - `internal/fakehermes`: the fake Hermes the tests run against (replays `probe/fixtures/`).
   - `Dockerfile`: build context `relay/`.
 - `agents/`: the host helper behind `/api/agents` (its own module and README).
-- `term/`: the host helper behind `/api/terminal`, which owns the shells of the Mac app's terminal drawer (its own
-  module and README).
 
 ## Protocol
 
@@ -122,7 +118,6 @@ live in the homelab repo.
 | `DATA_DIR` | `/data` | holds `relay.db` (SQLite, WAL) |
 | `TRUSTED_PROXIES` | `127.0.0.1/32,172.16.0.0/12` | peers whose `X-Forwarded-For` is honored (rate limits) |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` |
-| `TERM_SOCKET` | (none) | the host helper `trismegistus-term`'s socket, an absolute path; empty and `/api/terminal` answers `not_configured` |
 | `AGENTS_SOCKET` | (none) | the host helper `trismegistus-agents`' socket, for `/api/agents` (see `agents/README.md`) |
 | `GITHUB_TOKEN`, `GITHUB_OWNER`, `GITHUB_PROJECT` | (none) | for the `/api/github` endpoints: a token, the owner and the project board's node id (`PVT_...`); never logged |
 
@@ -132,8 +127,8 @@ live in the homelab repo.
 trismegistus-relay [serve]                       # run the relay (default)
 trismegistus-relay pair --name pixel-8 [--replace]  # QR + code for a new device (10 min, single use)
 trismegistus-relay devices list
-trismegistus-relay devices terminal macbook on   # or off: its terminals close within ~2 s
-trismegistus-relay devices revoke pixel-8        # its sockets and terminals close within ~2 s
+trismegistus-relay devices set-role pixel-8 manager  # or viewer
+trismegistus-relay devices revoke pixel-8        # its sockets close within ~2 s
 trismegistus-relay healthcheck                   # exit 0 if GET /healthz on RELAY_ADDR is ok
 trismegistus-relay version
 ```
